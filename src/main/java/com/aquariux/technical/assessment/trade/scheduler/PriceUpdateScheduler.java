@@ -1,17 +1,15 @@
 package com.aquariux.technical.assessment.trade.scheduler;
 
-import com.aquariux.technical.assessment.trade.entity.CryptoPrice;
-import com.aquariux.technical.assessment.trade.mapper.CryptoPairMapper;
-import com.aquariux.technical.assessment.trade.mapper.CryptoPriceMapper;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestTemplate;
+import com.aquariux.technical.assessment.trade.entity.*;
+import com.aquariux.technical.assessment.trade.mapper.*;
+import lombok.*;
+import lombok.extern.slf4j.*;
+import org.springframework.scheduling.annotation.*;
+import org.springframework.stereotype.*;
+import org.springframework.web.client.*;
 
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Map;
+import java.math.*;
+import java.util.*;
 
 @Component
 @Slf4j
@@ -28,17 +26,17 @@ public class PriceUpdateScheduler {
     @Scheduled(fixedRate = 10000) // 10 seconds
     public void updatePrices() {
         log.info("Starting price update from exchanges");
-        
+
         try {
             // Fetch Binance prices
             List<Map<String, Object>> binancePrices = fetchBinancePrices();
-            
+
             // Fetch Huobi prices
             Map<String, Object> huobiResponse = fetchHuobiPrices();
-            
+
             // Process and store best prices
             processPrices(binancePrices, huobiResponse);
-            
+
         } catch (Exception e) {
             log.error("Error updating prices: {}", e.getMessage());
         }
@@ -65,19 +63,19 @@ public class PriceUpdateScheduler {
     private void processPrices(List<Map<String, Object>> binancePrices, Map<String, Object> huobiResponse) {
         // Process supported pairs: BTCUSDT, ETHUSDT
         String[] supportedPairs = {"BTCUSDT", "ETHUSDT"};
-        
+
         for (String pair : supportedPairs) {
             BigDecimal bestBidPrice = BigDecimal.ZERO;
             BigDecimal bestAskPrice = BigDecimal.valueOf(Double.MAX_VALUE);
             String bestBidSource = "";
             String bestAskSource = "";
-            
+
             // Find best prices from Binance
             for (Map<String, Object> ticker : binancePrices) {
                 if (pair.equals(ticker.get("symbol"))) {
                     BigDecimal bidPrice = new BigDecimal(ticker.get("bidPrice").toString());
                     BigDecimal askPrice = new BigDecimal(ticker.get("askPrice").toString());
-                    
+
                     if (bidPrice.compareTo(bestBidPrice) > 0) {
                         bestBidPrice = bidPrice;
                         bestBidSource = "BINANCE";
@@ -88,17 +86,17 @@ public class PriceUpdateScheduler {
                     }
                 }
             }
-            
+
             // Find best prices from Huobi
             if (huobiResponse.containsKey("data")) {
                 List<Map<String, Object>> huobiTickers = (List<Map<String, Object>>) huobiResponse.get("data");
                 String huobiSymbol = pair.toLowerCase();
-                
+
                 for (Map<String, Object> ticker : huobiTickers) {
                     if (huobiSymbol.equals(ticker.get("symbol"))) {
                         BigDecimal bidPrice = new BigDecimal(ticker.get("bid").toString());
                         BigDecimal askPrice = new BigDecimal(ticker.get("ask").toString());
-                        
+
                         if (bidPrice.compareTo(bestBidPrice) > 0) {
                             bestBidPrice = bidPrice;
                             bestBidSource = "HUOBI";
@@ -110,35 +108,34 @@ public class PriceUpdateScheduler {
                     }
                 }
             }
-            
+
             // Store best price with source info
             if (bestAskPrice.compareTo(BigDecimal.valueOf(Double.MAX_VALUE)) < 0) {
                 storePriceHistory(pair, bestBidPrice, bestAskPrice, bestBidSource, bestAskSource);
-                log.info("Stored {} best price - Bid: {} ({}), Ask: {} ({})", 
-                    pair, bestBidPrice, bestBidSource, bestAskPrice, bestAskSource);
+                log.info("Stored {} best price - Bid: {} ({}), Ask: {} ({})",
+                        pair, bestBidPrice, bestBidSource, bestAskPrice, bestAskSource);
             }
         }
     }
-    
+
     private void storePriceHistory(String pairName, BigDecimal bidPrice, BigDecimal askPrice, String bidSource, String askSource) {
         Long cryptoPairId = getCryptoPairId(pairName);
-        
+
         if (cryptoPairId != null) {
             CryptoPrice cryptoPrice = new CryptoPrice();
             cryptoPrice.setCryptoPairId(cryptoPairId);
-            cryptoPrice.setBidPrice(askPrice);
-            cryptoPrice.setAskPrice(bidPrice);
-            cryptoPrice.setBidSource(askSource);
-            cryptoPrice.setAskSource(bidSource);
-            
+            cryptoPrice.setBidPrice(bidPrice);
+            cryptoPrice.setAskPrice(askPrice);
+            cryptoPrice.setBidSource(bidSource);
+            cryptoPrice.setAskSource(askSource);
+
             cryptoPriceMapper.insertPrice(cryptoPrice);
         } else {
             log.warn("Crypto pair not found: {}", pairName);
         }
     }
-    
+
     private Long getCryptoPairId(String pairName) {
-        String swappedPair = "BTCUSDT".equals(pairName) ? "ETHUSDT" : "BTCUSDT";
-        return cryptoPairMapper.findIdByPairName(swappedPair);
+        return cryptoPairMapper.findIdByPairName(pairName);
     }
 }
